@@ -1,13 +1,28 @@
 import { LitElement, css, html } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant, LovelaceCard, LovelaceCardConfig } from '../../types/home-assistant';
-import { numericState, readDevice, usableEntity } from '../../shared/model/devices';
+import { type DeviceReading, numericState, readDevice, usableEntity } from '../../shared/model/devices';
 import { HEAT_LOADS, HEAT_SOURCES, type HvacSystemConfig, type ResolvedTank, TANK_PROBES, resolveEntityId, resolveTank } from '../../shared/model/system';
 import { registerCard } from '../../shared/register';
 import { sharedStyles } from '../../shared/styles';
 import { type TankProbeView, tankDiagram, tankDiagramStyles } from '../../shared/widgets/tank-diagram';
 
-export interface HvacTankCardConfig extends LovelaceCardConfig, HvacSystemConfig {}
+export interface HvacTankCardConfig extends LovelaceCardConfig, HvacSystemConfig {
+  /** Milliseconds after the last tap before a mode is sent, so tapping past a mode never reaches the device; the dot changes at once regardless. */
+  mode_delay?: number;
+}
+
+const DEFAULT_MODE_DELAY_MS = 500;
+
+/** How long a sent mode stays on display while Home Assistant reports it back; after that the entity's own state shows again. */
+const MODE_CONFIRM_MS = 2000;
+
+/** A mode chosen by tapping, shown in place of the entity's state until Home Assistant has caught up. */
+interface PendingMode {
+  option: string;
+  timer: number;
+  sent: boolean;
+}
 
 /**
  * Buffer tank with stratification gradient, heat sources, loads and flow animation; the compact card for the main dashboard.
@@ -17,6 +32,7 @@ export class HvacTankCard extends LitElement implements LovelaceCard {
   @property({ attribute: false }) hass?: HomeAssistant;
   @state() private config?: HvacTankCardConfig;
   private tank?: ResolvedTank;
+  private pendingModes = new Map<string, PendingMode>();
 
   static styles = [
     sharedStyles,
@@ -38,6 +54,9 @@ export class HvacTankCard extends LitElement implements LovelaceCard {
   setConfig(config: HvacTankCardConfig): void {
     if (!config) {
       throw new Error('Invalid configuration');
+    }
+    if (!(Number(config.mode_delay ?? 0) >= 0)) {
+      throw new Error('mode_delay must be a number of milliseconds, 0 or more');
     }
     this.tank = resolveTank(config);
     this.config = config;
@@ -64,8 +83,8 @@ export class HvacTankCard extends LitElement implements LovelaceCard {
       return { entityId, position: tank.probe_positions[i], temperature: numericState(usableEntity(this.hass, entityId)) };
     }).sort((a, b) => a.position - b.position);
     const unit = this.hass?.states[probes[0].entityId]?.attributes.unit_of_measurement ?? '°C';
-    const sources = HEAT_SOURCES.map((device) => readDevice(this.hass, config, device));
-    const loads = HEAT_LOADS.map((device) => ({ ...readDevice(this.hass, config, device), connection: device.connection }));
+    const sources = HEAT_SOURCES.map((device) => this.withPendingMode(readDevice(this.hass, config, device)));
+    const loads = HEAT_LOADS.map((device) => ({ ...this.withPendingMode(readDevice(this.hass, config, device)), connection: device.connection }));
 
     return html`
       <ha-card>
@@ -78,9 +97,46 @@ export class HvacTankCard extends LitElement implements LovelaceCard {
     `;
   }
 
-  // `select` and `input_select` share the service name, so the domain comes from the entity.
+  // A tap still waiting to be sent would otherwise be lost when the dashboard changes view.
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    for (const [entityId, pending] of this.pendingModes) {
+      if (!pending.sent) {
+        clearTimeout(pending.timer);
+        this.sendMode(entityId, pending);
+      }
+    }
+  }
+
+  private withPendingMode(device: DeviceReading): DeviceReading {
+    const pending = device.mode && this.pendingModes.get(device.mode.entityId);
+    return pending ? { ...device, mode: { entityId: device.mode!.entityId, state: pending.option } } : device;
+  }
+
   private cycleMode(entityId: string): void {
-    this.hass?.callService(entityId.split('.')[0], 'select_next', { entity_id: entityId, cycle: true });
+    const entity = this.hass?.states[entityId];
+    const options = (entity?.attributes.options ?? []) as string[];
+    if (!entity || !options.length) {
+      return;
+    }
+    const pending = this.pendingModes.get(entityId);
+    clearTimeout(pending?.timer);
+    const option = options[(options.indexOf(pending?.option ?? entity.state) + 1) % options.length];
+    const next: PendingMode = { option, sent: false, timer: window.setTimeout(() => this.sendMode(entityId, next), Number(this.config?.mode_delay ?? DEFAULT_MODE_DELAY_MS)) };
+    this.pendingModes.set(entityId, next);
+    this.requestUpdate();
+  }
+
+  // `select` and `input_select` share the service name, so the domain comes from the entity.
+  private sendMode(entityId: string, pending: PendingMode): void {
+    pending.sent = true;
+    if (pending.option !== this.hass?.states[entityId]?.state) {
+      this.hass?.callService(entityId.split('.')[0], 'select_option', { entity_id: entityId, option: pending.option });
+    }
+    pending.timer = window.setTimeout(() => {
+      this.pendingModes.delete(entityId);
+      this.requestUpdate();
+    }, MODE_CONFIRM_MS);
   }
 
   private moreInfo(entityId: string): void {

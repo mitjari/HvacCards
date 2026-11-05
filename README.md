@@ -24,6 +24,7 @@ Entity IDs default to `<domain>.<prefix>_<point>` (e.g. `sensor.hvac_tank_top_te
 ```yaml
 type: custom:hvac-tank-card
 prefix: hvac
+mode_delay: 500                    # milliseconds after the last tap before a mode is sent
 entities:
   oil_boiler_running: binary_sensor.burner_running
   oil_boiler_mode: input_select.burner_mode
@@ -44,7 +45,7 @@ Device power sensors may report W or kW; the card does not derive power from flo
 - The tank fill interpolates between the probes; the colour ramp is fixed (not themed) because it encodes temperature.
 - Pipes animate while their device runs, faster for more power, and take the tank colour where they connect; idle pipes are grey.
 - The generation inlet and the radiator takeoff face each other at the same level, so while the burner fires T2 tracks boiler flow temperature rather than tank temperature. That is real behaviour, not a display bug.
-- Tapping a device moves its mode select to the next option through `select_next`, wrapping at the end. The entity may be a `select` or an `input_select`, and the order of its options sets the order of the cycle.
+- Tapping a device moves its mode select to the next option, wrapping at the end. The dot changes at once, and the choice is sent through `select_option` once `mode_delay` has passed since the last tap (500 ms by default), so a mode you tap past never reaches the device. With `mode_delay: 0` every tap is sent, including modes you only pass through. The entity may be a `select` or an `input_select`, and the order of its options sets the order of the cycle.
 - A dot on the device shows the mode: green for `On`, red for `Off`, blue for `Auto`, grey for any other option. It is separate from the running state in the chip text, because a device in `Auto` need not be running.
 - Tapping a probe, or a device whose mode is missing or unavailable, opens its more-info dialog.
 - Device names come from `names`, keyed `oil_boiler`, `electric`, `hot_water` and `radiators`; any left out keep their default. Names over 14 characters are shortened with an ellipsis to fit the box.

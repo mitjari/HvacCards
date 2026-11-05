@@ -87,7 +87,7 @@ function buildStates(values: Values): Record<string, HassEntity> {
     states[entityId] = {
       entity_id: entityId,
       state: values[point],
-      attributes: { friendly_name: HVAC_POINTS[point].label, unit_of_measurement: unit },
+      attributes: { friendly_name: HVAC_POINTS[point].label, unit_of_measurement: unit, options: point.endsWith('_mode') ? MODES : undefined },
       last_changed: now,
       last_updated: now,
     };
@@ -142,12 +142,12 @@ function log(message: string): void {
   }
 }
 
-/** Reports the call and, for `select_next`, moves the entity to its next option as Home Assistant would. */
+/** Reports the call and, for `select_option`, sets the entity as Home Assistant would. */
 function callService(domain: string, service: string, data: Record<string, unknown> = {}): void {
   log(`service ${domain}.${service} ${JSON.stringify(data)}`);
   const point = (Object.keys(HVAC_POINTS) as HvacPoint[]).find((candidate) => resolveEntityId({}, candidate) === data.entity_id);
-  if (service === 'select_next' && point) {
-    session.values[point] = MODES[(MODES.indexOf(session.values[point]) + 1) % MODES.length];
+  if (service === 'select_option' && point) {
+    session.values[point] = String(data.option);
     update();
   }
 }
