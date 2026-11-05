@@ -20,8 +20,6 @@ const RAMP: ReadonlyArray<readonly [number, Rgb]> = [
 
 export const UNAVAILABLE_COLOR = '#888780';
 
-const KWH_PER_LITRE_KELVIN = 1.163e-3;
-
 /** A probe reading at a height in the tank; `temperature` is null when the probe is unavailable. */
 export interface ProbeReading {
   position: number;
@@ -69,38 +67,4 @@ export function temperatureAt(readings: readonly ProbeReading[], position: numbe
     }
   }
   return points[points.length - 1].temperature;
-}
-
-/** Horizontal layers the tank is split into when integrating over height. */
-const LAYERS = 200;
-
-/**
- * Mean of `f` over the tank height, applied to the temperature profile from `temperatureAt`.
- * Assumes equal volume per unit height (an upright cylinder).
- */
-function meanOverHeight(readings: readonly ProbeReading[], f: (temperature: number) => number): number | null {
-  if (temperatureAt(readings, 0) == null) {
-    return null;
-  }
-  let sum = 0;
-  for (let i = 0; i < LAYERS; i++) {
-    sum += f(temperatureAt(readings, (i + 0.5) / LAYERS) as number);
-  }
-  return sum / LAYERS;
-}
-
-/** Heat above `reference_temp` in kWh; layers colder than the reference count as empty, not negative. */
-export function storedHeatKwh(readings: readonly ProbeReading[], tank: ResolvedTank): number | null {
-  const kelvin = meanOverHeight(readings, (t) => Math.max(0, t - tank.reference_temp));
-  return kelvin == null ? null : kelvin * tank.volume * KWH_PER_LITRE_KELVIN;
-}
-
-/**
- * Usable heat as a whole percent of a tank uniformly at `max_temp`.
- * Each layer counts only between min_temp and max_temp: water below the minimum is useless rather than a debt, and water above the maximum adds nothing.
- */
-export function chargePercent(readings: readonly ProbeReading[], tank: ResolvedTank): number | null {
-  const span = tank.max_temp - tank.min_temp;
-  const fraction = meanOverHeight(readings, (t) => Math.max(0, Math.min(span, t - tank.min_temp)) / span);
-  return fraction == null ? null : Math.round(fraction * 100);
 }

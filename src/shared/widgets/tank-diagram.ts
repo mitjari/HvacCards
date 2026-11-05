@@ -1,11 +1,15 @@
 import { css, html, svg, type TemplateResult } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
+import { styleMap } from 'lit/directives/style-map.js';
 import { type DeviceReading, flowDuration } from '../model/devices';
 import type { ResolvedTank } from '../model/system';
 import { type ProbeReading, temperatureAt, temperatureColor } from '../model/tank';
 
 /** Geometry in SVG user units; the viewBox is `W` wide and as tall as the content needs. */
 const G = { W: 380, TX: 150, TW: 76, TY: 44, TH: 244, CW: 108, LX: 4, RX: 268, MX: 136, TOP: 22 } as const;
+
+/** Longest device name that fits beside the mode dot; SVG text does not wrap or clip on its own. */
+const MAX_NAME_LENGTH = 14;
 
 export interface TankProbeView extends ProbeReading {
   entityId: string;
@@ -33,7 +37,7 @@ interface Leg {
   at: number;
 }
 
-/** Tank colour where the leg connects, shared by its flowing pipe and its active chip outline. */
+/** Tank colour where the leg connects. */
 function legColor(leg: Leg, view: TankDiagramView): string {
   return temperatureColor(temperatureAt(view.probes, leg.at), view.tank);
 }
@@ -41,8 +45,9 @@ function legColor(leg: Leg, view: TankDiagramView): string {
 /**
  * Stratified buffer tank with heat sources on a manifold to the left and loads to the right.
  * A template rather than an element so the full schematic can embed the same drawing.
+ * A tap on a device cycles its mode, or falls back to `onSelect` when it has none.
  */
-export function tankDiagram(view: TankDiagramView, onSelect: (entityId: string) => void): TemplateResult {
+export function tankDiagram(view: TankDiagramView, onSelect: (entityId: string) => void, onCycle: (entityId: string) => void): TemplateResult {
   const { tank, probes } = view;
   const midX = G.TX + G.TW / 2;
   const inletY = G.TY + tank.inlet_position * G.TH;
@@ -78,38 +83,38 @@ export function tankDiagram(view: TankDiagramView, onSelect: (entityId: string) 
   const last = probes[probes.length - 1];
   const stops: Array<readonly [number, TankProbeView]> = [[0, probes[0]], ...probes.map((p) => [p.position, p] as const), [1, last]];
 
-  // Clicks on parts open more-info instead of bubbling to the card's own tap action.
-  const select = (ev: Event, entityId: string) => {
-    ev.stopPropagation();
-    onSelect(entityId);
-  };
+  const degrees = (temperature: number) => `${Math.round(temperature)} ${view.unit}`;
 
   const chip = (leg: Leg) => {
     const x = leg.side === 'l' ? G.LX : G.RX;
     const d = leg.device;
-    const status = !d.found ? '—' : !d.active ? 'off' : d.kw != null ? `${d.kw.toFixed(1)} kW` : 'on';
+    const status = !d.active ? '—' : d.kw != null ? `${d.kw.toFixed(1)} kW` : 'on';
+    const name = d.name.length > MAX_NAME_LENGTH ? `${d.name.slice(0, MAX_NAME_LENGTH - 2).trimEnd()}…` : d.name;
+    const color = d.temperature != null ? temperatureColor(d.temperature, view.tank) : null;
     return svg`
-      <g class="chip" @click=${(ev: Event) => select(ev, d.entityId)}>
+      <g class="chip" @click=${() => (d.mode ? onCycle(d.mode.entityId) : onSelect(d.entityId))}>
         <rect
           x=${x}
           y=${leg.chipY - 22}
           width=${G.CW}
           height="44"
           rx="8"
-          class=${classMap({ chipbg: true, on: d.active })}
-          style=${d.active ? `stroke: ${legColor(leg, view)}` : ''}
+          class=${classMap({ chipbg: true, on: d.active, tinted: color != null })}
+          style=${styleMap({ fill: color, stroke: d.active ? (color ?? legColor(leg, view)) : null })}
         ></rect>
-        <text x=${x + 12} y=${leg.chipY - 4} class="cn">${d.name}</text>
+        <text x=${x + 12} y=${leg.chipY - 4} class="cn">${name}</text>
         <text x=${x + 12} y=${leg.chipY + 12} class="cs">${status}</text>
+        ${d.temperature != null ? svg`<text x=${x + G.CW - 8} y=${leg.chipY + 12} class="cs ct">${degrees(d.temperature)}</text>` : ''}
+        ${d.mode ? svg`<circle cx=${x + G.CW - 12} cy=${leg.chipY - 10} r="4" class="mode ${d.mode.state.toLowerCase()}"></circle>` : ''}
       </g>
     `;
   };
 
   const reading = (probe: TankProbeView) => {
     const y = Math.max(G.TY + 12, Math.min(G.TY + G.TH - 12, G.TY + probe.position * G.TH));
-    const value = probe.temperature == null ? '—' : `${Math.round(probe.temperature)} ${view.unit}`;
+    const value = probe.temperature == null ? '—' : degrees(probe.temperature);
     return svg`
-      <g class="reading" @click=${(ev: Event) => select(ev, probe.entityId)}>
+      <g class="reading" @click=${() => onSelect(probe.entityId)}>
         <rect x=${G.TX + 6} y=${y - 10} width=${G.TW - 12} height="20" fill="transparent"></rect>
         <text x=${midX} y=${y + 4} class="pv">${value}</text>
       </g>
@@ -142,12 +147,12 @@ export function tankDiagram(view: TankDiagramView, onSelect: (entityId: string) 
 }
 
 export const tankDiagramStyles = css`
-  /* One tint strength for every temperature colour: tank, flowing pipes and active chip outlines. */
+  /* One tint strength for every temperature colour: tank, flowing pipes, chip fills and active chip outlines. */
   .tank-diagram {
     --hvac-tint-opacity: 0.35;
     display: block;
     width: 100%;
-    height: auto;
+    height: 100%;
   }
   /* A light tint rather than solid colour, so the tank sits quietly among other cards. */
   .tank-diagram .water {
@@ -166,14 +171,36 @@ export const tankDiagramStyles = css`
     font-size: 11px;
     fill: var(--secondary-text-color);
   }
+  .tank-diagram .ct {
+    text-anchor: end;
+  }
   .tank-diagram .chipbg {
     fill: var(--secondary-background-color);
     stroke: var(--divider-color);
     transition: stroke 0.3s;
   }
+  .tank-diagram .chipbg.tinted {
+    fill-opacity: var(--hvac-tint-opacity);
+  }
   .tank-diagram .chipbg.on {
     stroke-width: 2;
     stroke-opacity: var(--hvac-tint-opacity);
+  }
+  /* Softened like the other colours, but less than the tint: a dot this small would wash out at that strength. */
+  .tank-diagram .mode {
+    fill: var(--secondary-text-color);
+    fill-opacity: 0.6;
+  }
+  /* A literal vivid lime, less softened than the rest: anything duller reads too close to the blue of Auto at this size. */
+  .tank-diagram .mode.on {
+    fill: #66dd00;
+    fill-opacity: 0.85;
+  }
+  .tank-diagram .mode.off {
+    fill: var(--error-color, #db4437);
+  }
+  .tank-diagram .mode.auto {
+    fill: var(--info-color, #039be5);
   }
   .tank-diagram .chip,
   .tank-diagram .reading {

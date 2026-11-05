@@ -1,25 +1,23 @@
 import type { HassEntity, HomeAssistant } from '../../types/home-assistant';
-import { type HvacDevice, type HvacSystemConfig, resolveEntityId } from './system';
+import { type HvacDevice, type HvacPoint, type HvacSystemConfig, resolveEntityId } from './system';
 
 const ON_STATES = ['on', 'heat', 'heating', 'true', 'running'];
 
 /** A power reading at or above this counts as running (100 W, enough to ignore standby draw). */
 const ACTIVE_POWER_KW = 0.1;
 
-/** Net power within this band of zero reads as Balanced. */
-const BALANCED_KW = 0.05;
-
 export interface DeviceReading {
   name: string;
   /** Entity to open in more-info when the device is clicked. */
   entityId: string;
-  found: boolean;
   active: boolean;
   /** Present only while active and a power figure is available. */
   kw: number | null;
+  /** Null when the device has no usable temperature sensor. */
+  temperature: number | null;
+  /** Select a tap cycles and its current option, which says nothing about the device running; absent while it does not exist or is unavailable. */
+  mode?: { entityId: string; state: string };
 }
-
-export type NetStatus = 'Idle' | 'Charging' | 'Drawing' | 'Balanced' | 'Circulating';
 
 /** Returns the entity unless it is missing, `unavailable` or `unknown`. */
 export function usableEntity(hass: HomeAssistant | undefined, entityId: string): HassEntity | undefined {
@@ -64,29 +62,17 @@ function isActive(entity: HassEntity | undefined): boolean {
 }
 
 export function readDevice(hass: HomeAssistant | undefined, config: HvacSystemConfig, device: HvacDevice): DeviceReading {
-  const entityId = resolveEntityId(config, device.active);
-  const active = isActive(usableEntity(hass, entityId));
-  const kw = active && device.power ? powerKw(usableEntity(hass, resolveEntityId(config, device.power))) : null;
-  return { name: device.name, entityId, found: Boolean(hass?.states[entityId]), active, kw };
-}
-
-/**
- * Sources count positive, loads negative.
- * If any running device has no power figure the status still resolves, but `kw` is null: a partial sum would mislead.
- */
-export function netFlow(sources: readonly DeviceReading[], loads: readonly DeviceReading[]): { status: NetStatus; kw: number | null } {
-  const activeSources = sources.filter((d) => d.active);
-  const activeLoads = loads.filter((d) => d.active);
-  if (!activeSources.length && !activeLoads.length) {
-    return { status: 'Idle', kw: 0 };
-  }
-  if ([...activeSources, ...activeLoads].some((d) => d.kw == null)) {
-    const status = !activeLoads.length ? 'Charging' : !activeSources.length ? 'Drawing' : 'Circulating';
-    return { status, kw: null };
-  }
-  const kw = activeSources.reduce((sum, d) => sum + Math.abs(d.kw!), 0) - activeLoads.reduce((sum, d) => sum + Math.abs(d.kw!), 0);
-  const status = kw > BALANCED_KW ? 'Charging' : kw < -BALANCED_KW ? 'Drawing' : 'Balanced';
-  return { status, kw };
+  const usablePoint = (point?: HvacPoint) => (point ? usableEntity(hass, resolveEntityId(config, point)) : undefined);
+  const active = isActive(usablePoint(device.active));
+  const mode = usablePoint(device.mode);
+  return {
+    name: config.names?.[device.id] ?? device.name,
+    entityId: resolveEntityId(config, device.active),
+    active,
+    kw: active ? powerKw(usablePoint(device.power)) : null,
+    temperature: numericState(usablePoint(device.temperature)),
+    mode: mode && { entityId: mode.entity_id, state: mode.state },
+  };
 }
 
 /** Dash animation period, so a 24 kW burner visibly outruns a 6 kW element. */

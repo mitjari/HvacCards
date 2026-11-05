@@ -6,7 +6,7 @@ One bundle (`hvac-cards.js`) provides every card:
 | Card | Type | Purpose |
 |------|------|---------|
 | HVAC Schematic | `custom:hvac-schematic-card` | Full SCADA-style schematic for a dedicated dashboard with a `panel` view. |
-| HVAC Buffer Tank | `custom:hvac-tank-card` | Stratified buffer tank with heat sources, loads and flow animation for the main dashboard; tap opens the full schematic. |
+| HVAC Buffer Tank | `custom:hvac-tank-card` | Stratified buffer tank with heat sources, loads and flow animation for the main dashboard. |
 
 The schematic card is still a placeholder.
 
@@ -24,15 +24,14 @@ Entity IDs default to `<domain>.<prefix>_<point>` (e.g. `sensor.hvac_tank_top_te
 ```yaml
 type: custom:hvac-tank-card
 prefix: hvac
-navigation_path: /dashboard-hvac
-show_energy: true
 entities:
   oil_boiler_running: binary_sensor.burner_running
+  oil_boiler_mode: input_select.burner_mode
+names:
+  oil_boiler: Burner               # also electric, hot_water, radiators
 tank:
-  volume: 1000
   min_temp: 20
   max_temp: 80
-  reference_temp: 20               # zero point for stored heat; defaults to min_temp
   inlet_position: 0.19             # 0 = top, 1 = bottom
   probe_positions: [0.07, 0.19, 0.56, 0.93]   # T1..T4, top to bottom
 ```
@@ -44,10 +43,27 @@ Device power sensors may report W or kW; the card does not derive power from flo
 
 - The tank fill interpolates between the probes; the colour ramp is fixed (not themed) because it encodes temperature.
 - Pipes animate while their device runs, faster for more power, and take the tank colour where they connect; idle pipes are grey.
-- Net power sums running sources minus running loads; if any running device has no power figure the value shows an em dash.
-- Stored heat weights each probe by the slice of tank around it, so measure the real probe heights before trusting the number.
 - The generation inlet and the radiator takeoff face each other at the same level, so while the burner fires T2 tracks boiler flow temperature rather than tank temperature. That is real behaviour, not a display bug.
-- Tapping a probe or device opens its more-info dialog; tapping anywhere else navigates to `navigation_path`.
+- Tapping a device moves its mode select to the next option through `select_next`, wrapping at the end. The entity may be a `select` or an `input_select`, and the order of its options sets the order of the cycle.
+- A dot on the device shows the mode: green for `On`, red for `Off`, blue for `Auto`, grey for any other option. It is separate from the running state in the chip text, because a device in `Auto` need not be running.
+- Tapping a probe, or a device whose mode is missing or unavailable, opens its more-info dialog.
+- Device names come from `names`, keyed `oil_boiler`, `electric`, `hot_water` and `radiators`; any left out keep their default. Names over 14 characters are shortened with an ellipsis to fit the box.
+- Each device shows its own temperature on the status line, in the unit of the tank probes, and its box takes that temperature's colour on the tank's scale. The value and the colour are left out while the sensor is missing or unavailable.
+
+| Device | Mode point | Default entity | Temperature point | Default entity |
+|--------|------------|----------------|-------------------|----------------|
+| Oil boiler | `oil_boiler_mode` | `select.hvac_oil_boiler_mode` | `oil_boiler_temperature` | `sensor.hvac_oil_boiler_temperature` |
+| Electric | `electric_heater_mode` | `select.hvac_electric_heater_mode` | `electric_heater_temperature` | `sensor.hvac_electric_heater_temperature` |
+| Hot water | `dhw_pump_mode` | `select.hvac_dhw_pump_mode` | `dhw_temperature` | `sensor.hvac_dhw_temperature` |
+| Radiators | `heating_pump_mode` | `select.hvac_heating_pump_mode` | `heating_temperature` | `sensor.hvac_heating_temperature` |
+
+The card fills the height of its slot and the drawing scales to fit, so it can line up with a neighbouring card.
+In a sections view, give both cards the same height with `grid_options`:
+
+```yaml
+grid_options:
+  rows: 7
+```
 
 ### Recommended dashboard setup
 
@@ -77,6 +93,7 @@ Requires Node 22 (see `.nvmrc`).
 
 ```bash
 npm install
+npm run dev        # preview the cards with mock data at http://localhost:5173/dev/
 npm run build      # typecheck + production bundle in dist/
 npm run watch      # rebuild dist/ on every change (unminified, inline sourcemaps)
 npm run serve      # serve dist/ on http://<this-machine>:5000 with CORS

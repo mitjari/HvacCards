@@ -15,6 +15,14 @@ export const HVAC_POINTS = {
   dhw_pump_running: { domain: 'binary_sensor', label: 'Hot water pump' },
   heating_pump_running: { domain: 'binary_sensor', label: 'Heating pump' },
   heating_power: { domain: 'sensor', label: 'Heating power' },
+  oil_boiler_temperature: { domain: 'sensor', label: 'Oil boiler temperature' },
+  electric_heater_temperature: { domain: 'sensor', label: 'Electric heater temperature' },
+  dhw_temperature: { domain: 'sensor', label: 'Hot water temperature' },
+  heating_temperature: { domain: 'sensor', label: 'Heating temperature' },
+  oil_boiler_mode: { domain: 'select', label: 'Oil boiler mode' },
+  electric_heater_mode: { domain: 'select', label: 'Electric heater mode' },
+  dhw_pump_mode: { domain: 'select', label: 'Hot water pump mode' },
+  heating_pump_mode: { domain: 'select', label: 'Heating pump mode' },
 } as const;
 
 export type HvacPoint = keyof typeof HVAC_POINTS;
@@ -32,14 +40,23 @@ export const TANK_PROBES: readonly TankProbe[] = [
   { point: 'tank_t4_temperature', label: 'T4' },
 ];
 
+export type HvacDeviceId = 'oil_boiler' | 'electric' | 'hot_water' | 'radiators';
+
 /**
  * A heat source or load attached to the tank.
  * `active` may be a binary state or a numeric reading; `power` is a kW or W sensor.
+ * `temperature` is the sensor shown on the device.
+ * `mode` is the select entity a tap on the device cycles; its options, their order and their effect on the device are decided in Home Assistant.
  */
 export interface HvacDevice {
+  /** Key of the device in the `names` config. */
+  id: HvacDeviceId;
+  /** Shown unless `names` overrides it. */
   name: string;
   active: HvacPoint;
   power?: HvacPoint;
+  temperature?: HvacPoint;
+  mode?: HvacPoint;
 }
 
 /** Top loads leave through the riser above the tank; side loads leave at the inlet level, facing the generation inlet. */
@@ -49,31 +66,27 @@ export interface HvacLoad extends HvacDevice {
 
 // Every source joins one manifold into the tank, so adding the CHP later is one more entry here.
 export const HEAT_SOURCES: readonly HvacDevice[] = [
-  { name: 'Oil boiler', active: 'oil_boiler_running', power: 'oil_boiler_power' },
-  { name: 'Electric', active: 'electric_heater_power', power: 'electric_heater_power' },
+  { id: 'oil_boiler', name: 'Oil boiler', active: 'oil_boiler_running', power: 'oil_boiler_power', temperature: 'oil_boiler_temperature', mode: 'oil_boiler_mode' },
+  { id: 'electric', name: 'Electric', active: 'electric_heater_power', power: 'electric_heater_power', temperature: 'electric_heater_temperature', mode: 'electric_heater_mode' },
 ];
 
 export const HEAT_LOADS: readonly HvacLoad[] = [
-  { name: 'Hot water', active: 'dhw_pump_running', connection: 'top' },
-  { name: 'Radiators', active: 'heating_pump_running', power: 'heating_power', connection: 'side' },
+  { id: 'hot_water', name: 'Hot water', active: 'dhw_pump_running', temperature: 'dhw_temperature', mode: 'dhw_pump_mode', connection: 'top' },
+  { id: 'radiators', name: 'Radiators', active: 'heating_pump_running', power: 'heating_power', temperature: 'heating_temperature', mode: 'heating_pump_mode', connection: 'side' },
 ];
 
 /** Physical tank parameters; positions are fractions of tank height, 0 = top, 1 = bottom. */
 export interface TankConfig {
-  volume: number;
   min_temp: number;
   max_temp: number;
-  /** Temperature counted as zero stored heat; defaults to `min_temp`. */
-  reference_temp?: number;
   inlet_position: number;
-  /** One per probe in `TANK_PROBES` order. Estimates until measured off the real tank; they weight the stored-heat figure. */
+  /** One per probe in `TANK_PROBES` order; estimates until measured off the real tank. */
   probe_positions: number[];
 }
 
 export type ResolvedTank = Required<TankConfig>;
 
 export const DEFAULT_TANK: TankConfig = {
-  volume: 1000,
   min_temp: 20,
   max_temp: 80,
   inlet_position: 0.19,
@@ -83,10 +96,12 @@ export const DEFAULT_TANK: TankConfig = {
 /**
  * Shared configuration accepted by every card in the bundle.
  * Entity IDs default to `<domain>.<prefix>_<point>`; any of them can be overridden in `entities`.
+ * Device names can be overridden in `names`.
  */
 export interface HvacSystemConfig {
   prefix?: string;
   entities?: Partial<Record<HvacPoint, string>>;
+  names?: Partial<Record<HvacDeviceId, string>>;
   tank?: Partial<TankConfig>;
 }
 
@@ -117,10 +132,8 @@ export function resolveTank(config: HvacSystemConfig): ResolvedTank {
     throw new Error(`tank.probe_positions needs ${TANK_PROBES.length} values, top to bottom`);
   }
   return {
-    volume: Number(tank.volume) || DEFAULT_TANK.volume,
     min_temp: minTemp,
     max_temp: maxTemp,
-    reference_temp: Number(tank.reference_temp ?? minTemp),
     inlet_position: clamp(Number(tank.inlet_position), 0.05, 0.95),
     probe_positions: tank.probe_positions.map((position) => clamp(Number(position), 0, 1)),
   };

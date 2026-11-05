@@ -1,24 +1,17 @@
 import { LitElement, css, html } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant, LovelaceCard, LovelaceCardConfig } from '../../types/home-assistant';
-import { netFlow, numericState, readDevice, usableEntity } from '../../shared/model/devices';
+import { numericState, readDevice, usableEntity } from '../../shared/model/devices';
 import { HEAT_LOADS, HEAT_SOURCES, type HvacSystemConfig, type ResolvedTank, TANK_PROBES, resolveEntityId, resolveTank } from '../../shared/model/system';
-import { chargePercent, storedHeatKwh } from '../../shared/model/tank';
 import { registerCard } from '../../shared/register';
 import { sharedStyles } from '../../shared/styles';
 import { type TankProbeView, tankDiagram, tankDiagramStyles } from '../../shared/widgets/tank-diagram';
 
-export interface HvacTankCardConfig extends LovelaceCardConfig, HvacSystemConfig {
-  show_energy?: boolean;
-  /** Where a tap on the card leads; normally the dedicated HVAC dashboard. */
-  navigation_path?: string;
-}
-
-const DEFAULT_NAVIGATION_PATH = '/dashboard-hvac';
+export interface HvacTankCardConfig extends LovelaceCardConfig, HvacSystemConfig {}
 
 /**
  * Buffer tank with stratification gradient, heat sources, loads and flow animation; the compact card for the main dashboard.
- * Tapping a probe or device opens its more-info dialog, tapping anywhere else opens the full schematic dashboard.
+ * Tapping a device cycles its mode select; tapping a probe, or a device without a mode, opens the more-info dialog.
  */
 export class HvacTankCard extends LitElement implements LovelaceCard {
   @property({ attribute: false }) hass?: HomeAssistant;
@@ -29,55 +22,18 @@ export class HvacTankCard extends LitElement implements LovelaceCard {
     sharedStyles,
     tankDiagramStyles,
     css`
-      ha-card {
-        padding: 16px;
-        cursor: pointer;
-      }
-      .grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 12px;
-        margin-top: 8px;
-      }
-      .metric {
-        background: var(--secondary-background-color);
-        border-radius: 8px;
-        padding: 10px 12px;
-      }
-      .metric-label {
-        font-size: 12px;
-        color: var(--secondary-text-color);
-      }
-      .metric-value {
-        font-size: 22px;
-        font-weight: 500;
-        color: var(--primary-text-color);
-        font-variant-numeric: tabular-nums;
-      }
-      .bar-row {
-        display: flex;
-        justify-content: space-between;
-        margin: 12px 0 5px;
-        font-size: 12px;
-        color: var(--secondary-text-color);
-      }
-      .track {
-        height: 6px;
-        border-radius: 3px;
-        background: var(--secondary-background-color);
-        overflow: hidden;
-      }
-      .fill {
+      /* Fills the height of its slot, so it can line up with a neighbouring card; the drawing scales to fit. */
+      :host {
+        display: block;
         height: 100%;
-        background: var(--primary-color);
-        transition: width 0.6s ease;
+      }
+      ha-card {
+        box-sizing: border-box;
+        height: 100%;
+        padding: 16px;
       }
     `,
   ];
-
-  static getStubConfig(): Partial<HvacTankCardConfig> {
-    return { navigation_path: DEFAULT_NAVIGATION_PATH };
-  }
 
   setConfig(config: HvacTankCardConfig): void {
     if (!config) {
@@ -88,7 +44,7 @@ export class HvacTankCard extends LitElement implements LovelaceCard {
   }
 
   getCardSize(): number {
-    return 7;
+    return 6;
   }
 
   // Sizing hint for sections views: full section width like the power flow card, height follows the content.
@@ -111,60 +67,28 @@ export class HvacTankCard extends LitElement implements LovelaceCard {
     const sources = HEAT_SOURCES.map((device) => readDevice(this.hass, config, device));
     const loads = HEAT_LOADS.map((device) => ({ ...readDevice(this.hass, config, device), connection: device.connection }));
 
-    const net = netFlow(sources, loads);
-    const stored = storedHeatKwh(probes, tank);
-    const charge = chargePercent(probes, tank);
-
     return html`
-      <ha-card @click=${this.navigate}>
-        ${tankDiagram({ tank, probes, sources, loads, unit }, (entityId) => this.moreInfo(entityId))}
-        <div class="grid">
-          <div class="metric">
-            <div class="metric-label">${net.status}</div>
-            <div class="metric-value">${formatNet(net.status, net.kw)}</div>
-          </div>
-          ${config.show_energy === false
-            ? ''
-            : html`
-                <div class="metric">
-                  <div class="metric-label">Stored heat</div>
-                  <div class="metric-value">${stored == null ? '—' : `${stored.toFixed(1)} kWh`}</div>
-                </div>
-              `}
-        </div>
-        <div class="bar-row">
-          <span>Charge</span>
-          <span>${charge == null ? '—' : `${charge} %`}</span>
-        </div>
-        <div class="track"><div class="fill" style="width: ${charge ?? 0}%"></div></div>
+      <ha-card>
+        ${tankDiagram(
+          { tank, probes, sources, loads, unit },
+          (entityId) => this.moreInfo(entityId),
+          (entityId) => this.cycleMode(entityId),
+        )}
       </ha-card>
     `;
+  }
+
+  // `select` and `input_select` share the service name, so the domain comes from the entity.
+  private cycleMode(entityId: string): void {
+    this.hass?.callService(entityId.split('.')[0], 'select_next', { entity_id: entityId, cycle: true });
   }
 
   private moreInfo(entityId: string): void {
     this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId } }));
   }
-
-  // Same mechanism Home Assistant's own `tap_action: navigate` uses.
-  private navigate(): void {
-    const path = this.config?.navigation_path ?? DEFAULT_NAVIGATION_PATH;
-    history.pushState(null, '', path);
-    window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
-  }
-}
-
-function formatNet(status: string, kw: number | null): string {
-  if (status === 'Idle') {
-    return '0 kW';
-  }
-  if (kw == null) {
-    return '—';
-  }
-  const sign = status === 'Charging' ? '+' : status === 'Drawing' ? '−' : '';
-  return `${sign}${Math.abs(kw).toFixed(1)} kW`;
 }
 
 registerCard('hvac-tank-card', HvacTankCard, {
   name: 'HVAC Buffer Tank',
-  description: 'Stratified buffer tank with heat sources, loads and flow animation; tap to open the full schematic.',
+  description: 'Stratified buffer tank with heat sources, loads and flow animation.',
 });

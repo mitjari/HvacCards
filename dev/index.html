@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HVAC cards preview</title>
+    <style>
+      /* Default Home Assistant theme values, so the cards render as they do on a dashboard. */
+      .theme-light {
+        --primary-text-color: #212121;
+        --secondary-text-color: #727272;
+        --divider-color: rgba(0, 0, 0, 0.12);
+        --card-background-color: #ffffff;
+        --primary-background-color: #fafafa;
+        --secondary-background-color: #e5e5e5;
+      }
+      .theme-dark {
+        --primary-text-color: #e1e1e1;
+        --secondary-text-color: #9b9b9b;
+        --divider-color: rgba(225, 225, 225, 0.12);
+        --card-background-color: #1c1c1c;
+        --primary-background-color: #111111;
+        --secondary-background-color: #282828;
+      }
+
+      body {
+        margin: 0;
+        display: flex;
+        min-height: 100vh;
+        font-family: Roboto, Noto, 'Noto Sans', sans-serif;
+        font-size: 14px;
+        color: #212121;
+        background: #f0f0f0;
+      }
+      #controls {
+        flex: 0 0 280px;
+        min-width: 0;
+        box-sizing: border-box;
+        padding: 16px;
+        background: #ffffff;
+        border-right: 1px solid #dddddd;
+      }
+      #controls h2 {
+        margin: 16px 0 8px;
+        font-size: 12px;
+        font-weight: 500;
+        text-transform: uppercase;
+        color: #727272;
+      }
+      #controls h2:first-child {
+        margin-top: 0;
+      }
+      #scenes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      #scenes button {
+        padding: 4px 8px;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .control {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        margin-bottom: 8px;
+      }
+      .control input[type='range'] {
+        grid-column: 1 / -1;
+        margin: 2px 0 0;
+      }
+      .control output {
+        font-variant-numeric: tabular-nums;
+        color: #727272;
+      }
+      #log {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 12px;
+        color: #727272;
+        overflow-wrap: anywhere;
+      }
+      #stage {
+        flex: 1;
+        display: flex;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+      .pane {
+        flex: 1 1 auto;
+        box-sizing: border-box;
+        padding: 24px;
+        background: var(--primary-background-color);
+      }
+      .pane > * {
+        display: block;
+        margin: 0 auto;
+      }
+    </style>
+  </head>
+  <body>
+    <aside id="controls">
+      <h2>Scenario</h2>
+      <div id="scenes"></div>
+      <h2>Tank</h2>
+      <div id="temperatures"></div>
+      <h2>Devices</h2>
+      <div id="devices"></div>
+      <h2>Layout</h2>
+      <div id="layout"></div>
+      <h2>Events</h2>
+      <ul id="log"></ul>
+    </aside>
+    <main id="stage">
+      <section class="pane theme-light"></section>
+      <section class="pane theme-dark"></section>
+    </main>
+    <script type="module" src="./preview.ts"></script>
+  </body>
+</html>
