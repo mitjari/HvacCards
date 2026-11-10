@@ -13,7 +13,7 @@ export interface DeviceReading {
   active: boolean;
   /** Present only while active and a power figure is available. */
   kw: number | null;
-  /** Null when the device has no usable temperature sensor. */
+  /** Present only while active, like `kw`, so an idle device shows neutral; null also when it has no usable temperature sensor. */
   temperature: number | null;
   /** Select a tap cycles and its current option, which says nothing about the device running; absent while it does not exist or is unavailable. */
   mode?: { entityId: string; state: string };
@@ -70,7 +70,7 @@ export function readDevice(hass: HomeAssistant | undefined, config: HvacSystemCo
     entityId: resolveEntityId(config, device.active),
     active,
     kw: active ? powerKw(usablePoint(device.power)) : null,
-    temperature: numericState(usablePoint(device.temperature)),
+    temperature: active ? numericState(usablePoint(device.temperature)) : null,
     mode: mode && { entityId: mode.entity_id, state: mode.state },
   };
 }
