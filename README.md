@@ -66,6 +66,14 @@ grid_options:
   rows: 7
 ```
 
+With `navigation_path` the card shows a small button in its lower-right corner that opens that dashboard or view, in the same style as the power flow card's dashboard link.
+It floats over the empty corner below the loads, so it adds no height.
+
+```yaml
+navigation_path: /dashboard-hvac
+navigation_label: Ogrevanje        # defaults to "Details"
+```
+
 ### Recommended dashboard setup
 
 - Create a dashboard **HVAC** (URL `dashboard-hvac`) with a single view of type **Panel** containing `custom:hvac-schematic-card`.

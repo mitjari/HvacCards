@@ -10,6 +10,10 @@ import { type TankProbeView, tankDiagram, tankDiagramStyles } from '../../shared
 export interface HvacTankCardConfig extends LovelaceCardConfig, HvacSystemConfig {
   /** Milliseconds after the last tap before a mode is sent, so tapping past a mode never reaches the device; the dot changes at once regardless. */
   mode_delay?: number;
+  /** Dashboard path opened by a small button in the lower-right corner, e.g. `/dashboard-hvac`; no button without it. */
+  navigation_path?: string;
+  /** Text of that button; defaults to `Details`. */
+  navigation_label?: string;
 }
 
 const DEFAULT_MODE_DELAY_MS = 500;
@@ -44,9 +48,16 @@ export class HvacTankCard extends LitElement implements LovelaceCard {
         height: 100%;
       }
       ha-card {
+        position: relative;
         box-sizing: border-box;
         height: 100%;
         padding: 16px;
+      }
+      /* Floats over the empty corner below the loads, so it costs the card no height. */
+      .navigate {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
       }
     `,
   ];
@@ -93,8 +104,19 @@ export class HvacTankCard extends LitElement implements LovelaceCard {
           (entityId) => this.moreInfo(entityId),
           (entityId) => this.cycleMode(entityId),
         )}
+        ${config.navigation_path
+          ? html`<ha-button class="navigate" appearance="plain" size="small" @click=${() => this.navigate(config.navigation_path!)}>
+              ${config.navigation_label ?? 'Details'}
+            </ha-button>`
+          : ''}
       </ha-card>
     `;
+  }
+
+  // Same in-app navigation as Home Assistant's own `navigate` action: no page reload, the dashboard router picks up the event.
+  private navigate(path: string): void {
+    history.pushState(null, '', path);
+    window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
   }
 
   // A tap still waiting to be sent would otherwise be lost when the dashboard changes view.
