@@ -20,6 +20,7 @@ export interface HomeAssistant {
   themes: { darkMode: boolean };
   callService(domain: string, service: string, data?: Record<string, unknown>): Promise<unknown>;
   formatEntityState?(entity: HassEntity, state?: string): string;
+  localize?(key: string, ...args: unknown[]): string;
 }
 
 export interface LovelaceCardConfig {

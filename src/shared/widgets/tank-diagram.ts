@@ -26,6 +26,8 @@ export interface TankDiagramView {
   sources: readonly DeviceReading[];
   loads: readonly TankLoadView[];
   unit: string;
+  /** Home Assistant's own word for an unavailable state, in the user's language; shown on offline devices and an all-offline tank. */
+  unavailable: string;
 }
 
 interface Leg {
@@ -84,11 +86,14 @@ export function tankDiagram(view: TankDiagramView, onSelect: (entityId: string) 
   const stops: Array<readonly [number, TankProbeView]> = [[0, probes[0]], ...probes.map((p) => [p.position, p] as const), [1, last]];
 
   const degrees = (temperature: number) => `${Math.round(temperature)} ${view.unit}`;
+  // With no probe left there is nothing to read; one word in the middle of the grey tank says so better than four dashes.
+  const allProbesOffline = probes.every((probe) => probe.temperature == null);
 
   const chip = (leg: Leg) => {
     const x = leg.side === 'l' ? G.LX : G.RX;
     const d = leg.device;
-    const status = !d.active ? '—' : d.kw != null ? `${d.kw.toFixed(1)} kW` : 'on';
+    // Offline is said in words rather than with the idle dash, so a device nobody can see is not mistaken for one that is off.
+    const status = d.offline ? view.unavailable : !d.active ? '—' : d.kw != null ? `${d.kw.toFixed(1)} kW` : 'on';
     const name = d.name.length > MAX_NAME_LENGTH ? `${d.name.slice(0, MAX_NAME_LENGTH - 2).trimEnd()}…` : d.name;
     const color = d.temperature != null ? temperatureColor(d.temperature, view.tank) : null;
     return svg`
@@ -99,11 +104,11 @@ export function tankDiagram(view: TankDiagramView, onSelect: (entityId: string) 
           width=${G.CW}
           height="44"
           rx="8"
-          class=${classMap({ chipbg: true, on: d.active, tinted: color != null })}
+          class=${classMap({ chipbg: true, on: d.active, tinted: color != null, offline: d.offline })}
           style=${styleMap({ fill: color, stroke: d.active ? (color ?? legColor(leg, view)) : null })}
         ></rect>
         <text x=${x + 12} y=${leg.chipY - 4} class="cn">${name}</text>
-        <text x=${x + 12} y=${leg.chipY + 12} class="cs">${status}</text>
+        <text x=${x + 12} y=${leg.chipY + 12} class=${classMap({ cs: true, offline: d.offline })}>${status}</text>
         ${d.temperature != null ? svg`<text x=${x + G.CW - 8} y=${leg.chipY + 12} class="cs ct">${degrees(d.temperature)}</text>` : ''}
         ${d.mode ? svg`<circle cx=${x + G.CW - 12} cy=${leg.chipY - 10} r="4" class="mode ${d.mode.state.toLowerCase()}"></circle>` : ''}
       </g>
@@ -141,7 +146,10 @@ export function tankDiagram(view: TankDiagramView, onSelect: (entityId: string) 
         `,
       )}
       <rect x=${G.TX} y=${G.TY} width=${G.TW} height=${G.TH} rx="18" fill="none" stroke="var(--divider-color)" stroke-width="1.5"></rect>
-      ${probes.map(reading)} ${legs.map(chip)}
+      ${allProbesOffline
+        ? svg`<text x=${midX} y=${G.TY + G.TH / 2 + 4} class="pv offline">${view.unavailable}</text>`
+        : probes.map(reading)}
+      ${legs.map(chip)}
     </svg>
   `;
 }
@@ -185,6 +193,18 @@ export const tankDiagramStyles = css`
   .tank-diagram .chipbg.on {
     stroke-width: 2;
     stroke-opacity: var(--hvac-tint-opacity);
+  }
+  /* Dashed outline and dimmed text: present on the diagram, but nothing it shows can be trusted. */
+  .tank-diagram .chipbg.offline {
+    stroke-dasharray: 4 3;
+    stroke-width: 1.5;
+    fill-opacity: 0.5;
+  }
+  .tank-diagram .offline {
+    font-style: italic;
+  }
+  .tank-diagram .pv.offline {
+    fill: var(--secondary-text-color);
   }
   /* Softened like the other colours, but less than the tint: a dot this small would wash out at that strength. */
   .tank-diagram .mode {

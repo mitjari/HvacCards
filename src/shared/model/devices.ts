@@ -11,6 +11,11 @@ export interface DeviceReading {
   /** Entity to open in more-info when the device is clicked. */
   entityId: string;
   active: boolean;
+  /**
+   * The running-state entity exists but reports `unavailable` or `unknown`, so whether the device runs is not known.
+   * A device whose entity does not exist at all is not offline: it is simply not wired up, and stays idle.
+   */
+  offline: boolean;
   /** Present only while active and a power figure is available. */
   kw: number | null;
   /** Present only while active, like `kw`, so an idle device shows neutral; null also when it has no usable temperature sensor. */
@@ -63,12 +68,14 @@ function isActive(entity: HassEntity | undefined): boolean {
 
 export function readDevice(hass: HomeAssistant | undefined, config: HvacSystemConfig, device: HvacDevice): DeviceReading {
   const usablePoint = (point?: HvacPoint) => (point ? usableEntity(hass, resolveEntityId(config, point)) : undefined);
+  const activeId = resolveEntityId(config, device.active);
   const active = isActive(usablePoint(device.active));
   const mode = usablePoint(device.mode);
   return {
     name: config.names?.[device.id] ?? device.name,
-    entityId: resolveEntityId(config, device.active),
+    entityId: activeId,
     active,
+    offline: hass?.states[activeId] != null && !usableEntity(hass, activeId),
     kw: active ? powerKw(usablePoint(device.power)) : null,
     temperature: active ? numericState(usablePoint(device.temperature)) : null,
     mode: mode && { entityId: mode.entity_id, state: mode.state },

@@ -50,6 +50,8 @@ Device power sensors may report W or kW; the card does not derive power from flo
 - Tapping a probe, or a device whose mode is missing or unavailable, opens its more-info dialog.
 - Device names come from `names`, keyed `oil_boiler`, `electric`, `hot_water` and `radiators`; any left out keep their default. Names over 14 characters are shortened with an ellipsis to fit the box.
 - Each device shows its own temperature on the status line, in the unit of the tank probes, and its box takes that temperature's colour on the tank's scale. The value and the colour are left out while the sensor is missing or unavailable.
+- An unavailable probe reads `—` and greys only its own band of the tank; the pipes interpolate between the probes that still report. With every probe unavailable, the tank is grey and says *Unavailable* (in the user's language) instead of four dashes.
+- A device whose running-state entity reports `unavailable` or `unknown` is drawn offline: a dashed, faded box with *Unavailable* in italics on its status line, so it cannot be mistaken for a device that is simply off. A device whose entity does not exist at all is not offline; it is treated as not wired up and stays idle.
 
 | Device | Mode point | Default entity | Temperature point | Default entity |
 |--------|------------|----------------|-------------------|----------------|

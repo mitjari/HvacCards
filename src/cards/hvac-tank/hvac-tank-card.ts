@@ -100,7 +100,7 @@ export class HvacTankCard extends LitElement implements LovelaceCard {
     return html`
       <ha-card>
         ${tankDiagram(
-          { tank, probes, sources, loads, unit },
+          { tank, probes, sources, loads, unit, unavailable: this.hass?.localize?.('state.default.unavailable') || 'Unavailable' },
           (entityId) => this.moreInfo(entityId),
           (entityId) => this.cycleMode(entityId),
         )}
